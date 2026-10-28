@@ -1,24 +1,20 @@
-const express = require('express');
-const connectDB  = require('./config/db');
-const app = express();
+require('dotenv').config();
+const app = require('./app');
+const connectDB = require('./config/db');
 
 const PORT = process.env.PORT || 3000;
 
-app.listen(PORT, () => {
-    console.log(`Server is running on port ${PORT}`);
-});
-
-
-
 const startServer = async () => {
   try {
-    // await connectDB();
+    // Connect to MongoDB
+    await connectDB();
+
     app.listen(PORT, () => {
-      console.log(`Server running on port ${PORT}`);
+      console.log(`Server is running on port ${PORT}`);
     });
   } catch (error) {
     console.error('Server startup failed:', error);
-    process.exitCode = 1;
+    process.exit(1);
   }
 };
 
