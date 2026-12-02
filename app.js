@@ -1,17 +1,80 @@
 require('dotenv').config();
+const path = require('path');
 const express = require('express');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const xss = require('xss-clean');
 const cors = require('cors');
+const authRoutes = require('./routes/authRoutes');
+const protectedRoutes = require('./routes/protectedRoutes');
+const dashboardRoutes = require('./routes/dashboardRoutes');
+const transactionRoutes = require('./routes/transactionRoutes');
+const paymentRoutes = require('./routes/paymentRoutes');
+const uploadRoutes = require('./routes/uploadRoutes');
+const profileRoutes = require('./routes/profileRoutes');
+const videoRoutes = require('./routes/videoRoutes');
+const errorHandler = require('./middleware/errorHandler');
+const swaggerUi = require('swagger-ui-express');
+const swaggerSpec = require('./config/swagger');
 
 const app = express();
+const frontendOrigins = (process.env.FRONTEND_ORIGINS || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+const allowedOrigins = new Set(frontendOrigins);
+
+const mountApiRoutes = () => {
+  app.use('/api/auth', authRoutes);
+  app.use('/api/protected', protectedRoutes);
+  app.use('/api', dashboardRoutes);
+  app.use('/api/transactions', transactionRoutes);
+  app.use('/api/payments', paymentRoutes);
+  app.use('/api/uploads', uploadRoutes);
+  app.use('/api/profile', profileRoutes);
+  app.use('/api/videos', videoRoutes);
+};
+
+// const mountFrontendRoutes = () => {
+//   const pages = {
+//     '/': 'index.html',
+//     '/login': 'login.html',
+//     '/signup': 'signup.html',
+//     '/dashboard': 'dashboard.html',
+//     '/transactions': 'transactions.html',
+//     '/html/login.html': 'login.html',
+//     '/html/signup.html': 'signup.html',
+//     '/html/dashboard.html': 'dashboard.html',
+//     '/html/transactions.html': 'transactions.html'
+//   };
+
+//   Object.entries(pages).forEach(([route, file]) => {
+//     app.get(route, (req, res) => {
+//       res.sendFile(path.join(__dirname, 'public', 'html', file));
+//     });
+//   });
+// };
 
 // Security HTTP headers
 app.use(helmet());
 
-// Enable Cross-Origin Resource Sharing (CORS)
-app.use(cors());
+// Enable Cross-Origin Resource Sharing (CORS) for trusted frontends.
+app.use(cors({
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.has(origin)) {
+      return callback(null, true);
+    }
+    const corsError = new Error('Origin is not allowed by CORS');
+    corsError.statusCode = 403;
+    return callback(corsError);
+  },
+  allowedHeaders: ['Authorization', 'Content-Type'],
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  credentials: true
+}));
+
+// Swagger API documentation
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
 // Rate limiting to prevent brute-force / DoS attacks
 const limiter = rateLimit({
@@ -33,12 +96,29 @@ app.use(express.urlencoded({ extended: true, limit: '10kb' }));
 // Data sanitization against XSS attacks
 app.use(xss());
 
-// Health check / base route
-app.get('/', (req, res) => {
+// Serve the frontend assets from the public directory.
+app.use(express.static(path.join(__dirname, 'public')));
+
+mountApiRoutes();
+
+// Health check
+app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'success',
     message: 'API is running with security best practices enabled'
   });
 });
+
+// Frontend entry points
+// mountFrontendRoutes();
+
+app.use((req, res) => {
+  res.status(404).json({
+    status: 'error',
+    message: `Cannot ${req.method} ${req.originalUrl}`
+  });
+});
+
+app.use(errorHandler);
 
 module.exports = app;

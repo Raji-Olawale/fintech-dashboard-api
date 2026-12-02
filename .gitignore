@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Logs and test output
+*.log
+coverage/
+.nyc_output/
+
+# Local/generated files
+dist/
+build/
+.cache/
+.tmp/
+tmp/
+uploads/
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

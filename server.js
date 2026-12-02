@@ -1,15 +1,18 @@
 require('dotenv').config();
 const app = require('./app');
 const connectDB = require('./config/db');
+const mongoose = require('mongoose');
 
-const PORT = process.env.PORT || 3000;
+const PORT = Number(process.env.PORT) || 5000;
+let server;
+let shuttingDown = false;
 
 const startServer = async () => {
   try {
     // Connect to MongoDB
     await connectDB();
 
-    app.listen(PORT, () => {
+    server = app.listen(PORT, () => {
       console.log(`Server is running on port ${PORT}`);
     });
   } catch (error) {
@@ -17,5 +20,37 @@ const startServer = async () => {
     process.exit(1);
   }
 };
+
+const shutdown = (signal) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+
+  console.log(`${signal} received. Starting graceful shutdown...`);
+  const forceShutdown = setTimeout(() => {
+    console.error('Forced shutdown after timeout');
+    process.exit(1);
+  }, 10000);
+  forceShutdown.unref();
+
+  const closeHttpServer = server
+    ? new Promise((resolve) => server.close(resolve))
+    : Promise.resolve();
+
+  closeHttpServer
+    .then(() => mongoose.disconnect())
+    .then(() => {
+      clearTimeout(forceShutdown);
+      console.log('Graceful shutdown complete');
+      process.exit(0);
+    })
+    .catch((error) => {
+      clearTimeout(forceShutdown);
+      console.error('Error during graceful shutdown:', error);
+      process.exit(1);
+    });
+};
+
+process.once('SIGTERM', () => shutdown('SIGTERM'));
+process.once('SIGINT', () => shutdown('SIGINT'));
 
 startServer();
