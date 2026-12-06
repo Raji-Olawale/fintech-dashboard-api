@@ -18,11 +18,15 @@ const swaggerUi = require('swagger-ui-express');
 const swaggerSpec = require('./config/swagger');
 
 const app = express();
-const frontendOrigins = (process.env.FRONTEND_ORIGINS || '')
+const clientUrls = (process.env.CLIENT_URLS || '')
   .split(',')
-  .map((origin) => origin.trim())
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
   .filter(Boolean);
-const allowedOrigins = new Set(frontendOrigins);
+const allowedOrigins = new Set([
+  ...clientUrls,
+  'http://localhost:5173',
+  'http://localhost:3000'
+]);
 
 const mountApiRoutes = () => {
   app.use('/api/auth', authRoutes);
@@ -61,7 +65,7 @@ app.use(helmet());
 // Enable Cross-Origin Resource Sharing (CORS) for trusted frontends.
 app.use(cors({
   origin: (origin, callback) => {
-    if (!origin || allowedOrigins.has(origin)) {
+    if (!origin || allowedOrigins.has(origin.replace(/\/+$/, ''))) {
       return callback(null, true);
     }
     const corsError = new Error('Origin is not allowed by CORS');
@@ -72,6 +76,10 @@ app.use(cors({
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   credentials: true
 }));
+
+app.get('/api/health', (req, res) => {
+  res.status(200).json({ status: 'ok' });
+});
 
 // Swagger API documentation
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
