@@ -1,8 +1,10 @@
 const crypto = require('crypto');
 const Transaction = require('../models/Transaction');
 const User = require('../models/User');
+const logger = require('../config/logger');
+const { trackEvent } = require('../services/analyticsService');
 
-const makeTransaction = async (req, res) => {
+const makeTransaction = async (req, res, next) => {
   const { type, amount, description } = req.body;
   if (
     !['deposit', 'withdrawal'].includes(type) ||
@@ -53,6 +55,8 @@ const makeTransaction = async (req, res) => {
       status: 'completed',
       reference: crypto.randomUUID()
     }]);
+    logger.info({ userId: updatedUser._id.toString(), transactionId: transaction._id.toString(), requestId: req.id }, 'Transaction created');
+    await trackEvent('transaction_creation', updatedUser._id, req.id);
 
     return res.status(201).json({
       message: `${type === 'deposit' ? 'Deposit' : 'Withdrawal'} completed successfully`,
@@ -71,15 +75,13 @@ const makeTransaction = async (req, res) => {
           throw new Error('User was not found during balance rollback');
         }
       } catch (rollbackError) {
-        console.error('Failed to reverse balance after transaction creation failed:', rollbackError);
-        return res.status(500).json({
-          message: 'Deposit failed and balance reversal needs review. Contact support.'
-        });
+        logger.error({ err: rollbackError, userId: updatedUser._id.toString(), requestId: req.id }, 'Failed to reverse balance after transaction creation failed');
+        return next(rollbackError);
       }
     }
 
-    console.error('Could not complete deposit:', error);
-    return res.status(500).json({ message: 'Could not complete deposit' });
+    logger.error({ err: error, userId: req.user?._id?.toString(), requestId: req.id }, 'Could not complete transaction');
+    return next(error);
   }
 };
 
