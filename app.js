@@ -1,4 +1,15 @@
 require('dotenv').config();
+const Sentry = require('@sentry/node');
+const logger = require('./config/logger');
+if (process.env.SENTRY_DSN) {
+  Sentry.init({
+    dsn: process.env.SENTRY_DSN,
+    environment: process.env.NODE_ENV || 'development',
+    tracesSampleRate: Number(process.env.SENTRY_TRACES_SAMPLE_RATE) || 0
+  });
+} else {
+  logger.warn('SENTRY_DSN is not configured; error reporting is disabled');
+}
 const path = require('path');
 const express = require('express');
 const helmet = require('helmet');
@@ -14,10 +25,14 @@ const uploadRoutes = require('./routes/uploadRoutes');
 const profileRoutes = require('./routes/profileRoutes');
 const videoRoutes = require('./routes/videoRoutes');
 const errorHandler = require('./middleware/errorHandler');
+const requestLogger = require('./middleware/requestLogger');
+const performanceMonitor = require('./middleware/performanceMonitor');
 const swaggerUi = require('swagger-ui-express');
 const swaggerSpec = require('./config/swagger');
 
 const app = express();
+app.use(requestLogger);
+app.use(performanceMonitor);
 const clientUrls = (process.env.CLIENT_URLS || '')
   .split(',')
   .map((origin) => origin.trim().replace(/\/+$/, ''))

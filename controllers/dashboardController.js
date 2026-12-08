@@ -1,8 +1,11 @@
 const Transaction = require('../models/Transaction');
+const logger = require('../config/logger');
+const { trackEvent } = require('../services/analyticsService');
 
-const getDashboard = async (req, res) => {
+const getDashboard = async (req, res, next) => {
   try {
     const userId = req.user._id;
+    await trackEvent('dashboard_access', userId, req.id);
     const [summaryResult, recentTransactions] = await Promise.all([
       Transaction.aggregate([
         { $match: { user: userId } },
@@ -47,12 +50,12 @@ const getDashboard = async (req, res) => {
       recentTransactions
     });
   } catch (error) {
-    console.error('Could not load dashboard:', error);
-    return res.status(500).json({ message: 'Could not load dashboard' });
+    logger.error({ err: error, userId: req.user?._id?.toString(), requestId: req.id }, 'Could not load dashboard');
+    return next(error);
   }
 };
 
-const getTransactions = async (req, res) => {
+const getTransactions = async (req, res, next) => {
   try {
     const transactions = await Transaction.find({ user: req.user._id })
       .sort({ createdAt: -1 })
@@ -63,8 +66,8 @@ const getTransactions = async (req, res) => {
       transactions
     });
   } catch (error) {
-    console.error('Could not load transactions:', error);
-    return res.status(500).json({ message: 'Could not load transactions' });
+    logger.error({ err: error, userId: req.user?._id?.toString(), requestId: req.id }, 'Could not load transactions');
+    return next(error);
   }
 };
 

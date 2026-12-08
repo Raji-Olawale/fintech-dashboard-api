@@ -2,6 +2,8 @@ const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { sendVerificationEmail } = require('../utils/email');
+const logger = require('../config/logger');
+const { trackEvent } = require('../services/analyticsService');
 
 const getJwtSecret = () => {
   if (!process.env.JWT_SECRET) {
@@ -37,12 +39,11 @@ const sendOtp = async (user) => {
   }
 };
 
-const handleError = (res, error, message) => {
-  console.error(`${message}:`, error);
-  return res.status(500).json({ message });
+const handleError = (next, error) => {
+  return next(error);
 };
 
-const register = async (req, res) => {
+const register = async (req, res, next) => {
   try {
     getJwtSecret();
     const { username, email, password } = req.body;
@@ -61,6 +62,8 @@ const register = async (req, res) => {
 
     const user = new User({ username: username.trim(), email: email.trim(), password });
     await user.save();
+    logger.info({ userId: user._id.toString(), requestId: req.id }, 'User registered');
+    await trackEvent('registration', user._id, req.id);
     // await sendOtp(user);
 
     return res.status(201).json({
@@ -76,13 +79,14 @@ const register = async (req, res) => {
     });
   } catch (error) {
     if (error.code === 11000) {
+      logger.warn({ requestId: req.id }, 'Registration rejected for duplicate account');
       return res.status(409).json({ message: 'Username or email is already registered' });
     }
-    return handleError(res, error, 'Registration failed');
+    return handleError(next, error);
   }
 };
 
-const login = async (req, res) => {
+const login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
     if (typeof email !== 'string' || typeof password !== 'string') {
@@ -91,12 +95,15 @@ const login = async (req, res) => {
 
     const user = await User.findOne({ email: email.trim().toLowerCase() }).select('+password');
     if (!user || !(await user.matchPassword(password))) {
+      logger.warn({ requestId: req.id }, 'Login rejected');
       return res.status(401).json({ message: 'Invalid email or password' });
     }
     // if (!user.isEmailVerified) {
     //   return res.status(403).json({ message: 'Please verify your email before logging in' });
     // }
 
+    logger.info({ userId: user._id.toString(), requestId: req.id }, 'User logged in');
+    await trackEvent('login', user._id, req.id);
     return res.status(200).json({
       token: createToken(user),
       user: {
@@ -107,7 +114,7 @@ const login = async (req, res) => {
       }
     });
   } catch (error) {
-    return handleError(res, error, 'Login failed');
+    return handleError(next, error);
   }
 };
 
