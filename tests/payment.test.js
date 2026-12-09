@@ -4,11 +4,13 @@ jest.mock('../config/paystack', () => ({
   post: jest.fn(),
   get: jest.fn()
 }));
+jest.mock('../queues/addEmailJob', () => ({ addEmailJob: jest.fn() }));
 
 const jwt = require('jsonwebtoken');
 const request = require('supertest');
 const app = require('../app');
 const paystack = require('../config/paystack');
+const { addEmailJob } = require('../queues/addEmailJob');
 const Transaction = require('../models/Transaction');
 const User = require('../models/User');
 
@@ -25,6 +27,7 @@ describe('payment API', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    addEmailJob.mockResolvedValue({ id: 'queued-email' });
     await Promise.all([User.deleteMany({}), Transaction.deleteMany({})]);
     user = await User.create({
       username: 'paymentuser',
@@ -116,6 +119,45 @@ describe('payment API', () => {
     expect((await User.findById(user._id)).balance).toBe(1250);
     expect((await Transaction.findById(payment._id)).status).toBe('completed');
     expect(paystack.get).toHaveBeenCalledTimes(1);
+    expect(addEmailJob).toHaveBeenCalledWith(
+      user.email,
+      'Deposit confirmed',
+      expect.stringContaining(payment.reference),
+      { jobId: `payment-confirmation-${payment._id.toString()}` }
+    );
+  });
+
+  it('keeps a completed payment successful when the email queue is unavailable', async () => {
+    const payment = await Transaction.create({
+      user: user._id,
+      type: 'deposit',
+      amount: 25,
+      status: 'pending',
+      reference: 'ns_queue_failure',
+      currency: 'NGN',
+      provider: 'paystack'
+    });
+    paystack.get.mockResolvedValue({
+      data: {
+        status: true,
+        data: {
+          reference: payment.reference,
+          amount: 2500,
+          currency: 'NGN',
+          status: 'success'
+        }
+      }
+    });
+    addEmailJob.mockRejectedValue(new Error('Redis unavailable'));
+
+    const response = await request(app)
+      .post('/api/payments/verify')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ reference: payment.reference });
+
+    expect(response.status).toBe(200);
+    expect((await User.findById(user._id)).balance).toBe(1025);
+    expect((await Transaction.findById(payment._id)).status).toBe('completed');
   });
 
   it('credits the wallet only once when the same payment is verified concurrently', async () => {
