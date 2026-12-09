@@ -4,6 +4,27 @@ const mongoose = require('mongoose');
 const paystack = require('../config/paystack');
 const Transaction = require('../models/Transaction');
 const User = require('../models/User');
+const logger = require('../config/logger');
+const { addEmailJob } = require('../queues/addEmailJob');
+
+const queuePaymentConfirmation = async (payment, user, requestId) => {
+  if (!user?.email) return;
+
+  try {
+    await addEmailJob(
+      user.email,
+      'Deposit confirmed',
+      `Your deposit of ${payment.currency} ${payment.amount.toFixed(2)} has been confirmed. Reference: ${payment.reference}. Your updated balance is ${user.balance}.`,
+      { jobId: `payment-confirmation-${payment._id.toString()}` }
+    );
+  } catch (error) {
+    logger.error({
+      err: error,
+      paymentId: payment._id.toString(),
+      requestId
+    }, 'Could not queue payment confirmation email');
+  }
+};
 
 const paymentFailure = (error) => {
   const status = error.response?.status;
@@ -138,7 +159,8 @@ const verifyPayment = async (req, res) => {
       return res.status(404).json({ message: 'Payment could not be found for this account' });
     }
     if (payment.status === 'completed') {
-      const user = await User.findById(req.user._id).select('balance');
+      const user = await User.findById(req.user._id).select('balance email');
+      await queuePaymentConfirmation(payment, user, req.id);
       return res.status(200).json({
         message: 'Payment has already been verified',
         reference,
@@ -181,7 +203,7 @@ const verifyPayment = async (req, res) => {
           if (!currentPayment || currentPayment.status !== 'completed') {
             throw new Error('Payment status changed before it could be credited');
           }
-          const currentUser = await User.findById(req.user._id).select('balance').session(session);
+          const currentUser = await User.findById(req.user._id).select('balance email').session(session);
           if (!currentUser) {
             throw new Error('User account was not found while verifying payment');
           }
@@ -192,7 +214,7 @@ const verifyPayment = async (req, res) => {
           req.user._id,
           { $inc: { balance: payment.amount } },
           { new: true, runValidators: true, session }
-        ).select('balance');
+        ).select('balance email');
         if (!creditedUser) {
           throw new Error('User account was not found while crediting payment');
         }
@@ -201,6 +223,8 @@ const verifyPayment = async (req, res) => {
     } finally {
       await session.endSession();
     }
+
+    await queuePaymentConfirmation(payment, verificationResult.user, req.id);
 
     return res.status(200).json({
       message: verificationResult.alreadyCompleted

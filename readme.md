@@ -10,7 +10,8 @@ Fintech Dashboard API is a Node.js backend for a fintech dashboard application. 
 - Jest, Supertest, and mongodb-memory-server
 - Swagger UI and OpenAPI
 - Pino logging and Sentry error reporting
-- Cloudinary and Paystack integrations
+- Cloudinary, Paystack, and Resend integrations
+- BullMQ email notifications backed by Redis
 - Helmet, CORS, XSS sanitization, and express-rate-limit
 
 ## Prerequisites
@@ -56,6 +57,9 @@ Copy [`.env.example`](.env.example) and fill in the values used by the environme
 | --- | --- | --- |
 | `MONGODB_URI` | Yes | MongoDB connection string. `MONGO_URI` is also accepted as a fallback. |
 | `JWT_SECRET` | Yes | Secret used to sign and verify JWT access tokens. |
+| `REDIS_URL` | For email notifications | Redis connection URL shared by the API queue producer and email worker. |
+| `RESEND_API_KEY` | For email notifications | Resend API key used by the email worker and verification email service. |
+| `RESEND_FROM_EMAIL` | For email notifications | Verified sender address configured in Resend. |
 | `PORT` | No | HTTP port; defaults to `5000`. |
 | `NODE_ENV` | No | Runtime environment, such as `development`, `production`, or `test`. |
 | `APP_URL` | No | Public application URL used by Swagger; defaults to `http://localhost:<PORT>`. |
@@ -73,6 +77,20 @@ Copy [`.env.example`](.env.example) and fill in the values used by the environme
 
 The `.env.example` file includes the primary baseline settings. Add the integration variables above only for the features you are using.
 
+## Email worker deployment
+
+Successful Paystack payment verification queues a confirmation email after the payment and wallet credit have committed. Email delivery runs separately and does not block the payment response. The email worker does not connect to MongoDB; it requires `REDIS_URL`, `RESEND_API_KEY`, and `RESEND_FROM_EMAIL`.
+
+For Railway deployment:
+
+1. Add a Redis service to the existing project.
+2. Set `REDIS_URL` on both the API and worker services to the same Redis service reference, for example `${{Redis.REDIS_URL}}` when the service is named `Redis`.
+3. Add a second service from the same GitHub repository and set its start command to `npm run worker:email`.
+4. Configure the worker's `RESEND_API_KEY` and `RESEND_FROM_EMAIL`. Configure the API's existing required variables, including `MONGODB_URI`, `JWT_SECRET`, and `REDIS_URL`, plus credentials for integrations it uses.
+5. Deploy the worker and check its logs for `Email worker connected and waiting for jobs`.
+
+The API uses `npm start`; the worker must use `npm run worker:email` so it does not start the Express server.
+
 ## Development
 
 Start the server with automatic restarts:
@@ -85,6 +103,12 @@ For a normal server process:
 
 ```bash
 npm start
+```
+
+Run the email worker separately:
+
+```bash
+npm run worker:email
 ```
 
 The default local server is available at `http://localhost:5000`.
